@@ -104,17 +104,20 @@ module RailsCharts
               if (!chart) {
                 // #{self.class}
                 chart = lib.init(chartDom, #{theme.to_json}, { "locale": #{locale.to_json}, "renderer": #{renderer.to_json} });
-                var option = #{option};
-                option && chart.setOption(option);
+                window.RailsCharts.charts[containerId] = chart;
 
                 chart.on('rendered', function() {
                   document.dispatchEvent(new CustomEvent('chart:rendered', {
                     detail: { containerId: containerId }
                   }));
                 });
+
+                var option = #{option};
+                option && chart.setOption(option);
+              } else {
+                window.RailsCharts.charts[containerId] = chart;
               }
 
-              window.RailsCharts.charts[containerId] = chart;
               observeChartResize();
             }
 

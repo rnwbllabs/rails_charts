@@ -43,6 +43,12 @@ class FakeEventTarget {
     }
   }
 
+  dispatchEvent(event) {
+    for (const callback of [...(this.listeners.get(event.type) || [])]) {
+      callback(event);
+    }
+  }
+
   listenerCount(name) {
     return this.listeners.get(name)?.size || 0;
   }
@@ -97,10 +103,19 @@ function createHarness({ supportsResizeObserver = true } = {}) {
     init: (element) => {
       initializationCount += 1;
       element.innerHTML = '';
+      const handlers = new Map();
 
       const chart = {
-        setOption: () => {},
-        on: () => {},
+        setOption: () => {
+          for (const callback of [...(handlers.get('rendered') || [])]) {
+            callback();
+          }
+        },
+        on: (eventName, callback) => {
+          const listeners = handlers.get(eventName) || new Set();
+          listeners.add(callback);
+          handlers.set(eventName, listeners);
+        },
         resize: () => {
           resizeCount += 1;
         },
@@ -299,4 +314,36 @@ function createChartElement() {
 
   harness.browserDocument.dispatch('turbo:before-frame-render', harness.containingFrame);
   assert.equal(harness.browserWindow.listenerCount('resize'), 0, 'frame replacement retires the resize fallback');
+}
+
+{
+  const harness = createHarness();
+  const renderedEvents = [];
+  harness.browserDocument.addEventListener('chart:rendered', (event) => {
+    renderedEvents.push({
+      containerId: event.detail?.containerId,
+      byDom: harness.browserWindow.echarts.getInstanceByDom(harness.chartElement),
+      byRegistry: harness.browserWindow.RailsCharts?.charts?.['lifecycle-chart'],
+    });
+  });
+
+  harness.activateScript();
+  harness.browserWindow.dispatch('load');
+
+  assert.equal(
+    renderedEvents.length,
+    1,
+    'initial synchronous setOption flush dispatches chart:rendered',
+  );
+  assert.equal(
+    renderedEvents[0].containerId,
+    'lifecycle-chart',
+    'chart:rendered carries the container id',
+  );
+  assert.ok(renderedEvents[0].byDom, 'echarts.getInstanceByDom resolves inside chart:rendered');
+  assert.equal(
+    renderedEvents[0].byRegistry,
+    renderedEvents[0].byDom,
+    'window.RailsCharts.charts is populated before chart:rendered fires',
+  );
 }
